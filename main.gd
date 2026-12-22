@@ -28,6 +28,75 @@ func shape(mesh, pos, color, scl = Vector3.ONE):
 	add_child(m)
 	return m
 
+func part(parent, mesh, pos, color):
+	var m = shape(mesh, pos, color)
+	remove_child(m)
+	parent.add_child(m)
+	return m
+
+func cube(x, y, z):
+	var m = BoxMesh.new()
+	m.size = Vector3(x, y, z)
+	return m
+
+func cyl(top, bottom, h):
+	var m = CylinderMesh.new()
+	m.top_radius = top
+	m.bottom_radius = bottom
+	m.height = h
+	return m
+
+func tower(n, x, z, h):
+	var stone_col = Color("a89c86")
+	part(n, cyl(0.75, 0.9, h), Vector3(x, h / 2.0, z), stone_col)
+	part(n, cyl(1.0, 1.0, 0.4), Vector3(x, h + 0.2, z), stone_col.darkened(0.15))
+	for i in 6:
+		var p = Vector3(0.8, h + 0.65, 0).rotated(Vector3.UP, i * TAU / 6)
+		part(n, cube(0.35, 0.5, 0.35), p + Vector3(x, 0, z), stone_col)
+
+func model(type):
+	var n = Node3D.new()
+	add_child(n)
+	var wall_col = Color("b5a993")
+	match type:
+		"Wall":
+			part(n, cube(2, 1.8, 2), Vector3(0, 0.9, 0), wall_col)
+			for x in [-0.7, 0.7]:
+				for z in [-0.7, 0.7]:
+					part(n, cube(0.55, 0.5, 0.55), Vector3(x, 2.05, z), wall_col.lightened(0.1))
+		"Tower":
+			tower(n, 0, 0, 3.6)
+			part(n, cyl(0.0, 0.8, 1.2), Vector3(0, 4.9, 0), Color("2f5d8a"))
+		"Keep":
+			part(n, cube(3.6, 4, 3.6), Vector3(0, 2, 0), wall_col)
+			for x in [-1.9, 1.9]:
+				for z in [-1.9, 1.9]:
+					tower(n, x, z, 4.6)
+			part(n, cube(1.1, 1.6, 0.2), Vector3(0, 0.8, 1.85), Color("4a2f1b"))
+			part(n, cube(0.1, 2.5, 0.1), Vector3(0, 5.2, 0), Color("4a2f1b"))
+			part(n, cube(1.2, 0.7, 0.05), Vector3(0.65, 6.1, 0), Color("2f5d8a"))
+		"Wood":
+			part(n, cube(1.6, 1.0, 1.4), Vector3(0, 0.5, 0), Color("9a6b3f"))
+			var roof = PrismMesh.new()
+			roof.size = Vector3(1.9, 0.9, 1.7)
+			part(n, roof, Vector3(0, 1.45, 0), Color("7a2e1f"))
+			part(n, cube(0.4, 0.7, 0.1), Vector3(0, 0.35, 0.72), Color("3b2414"))
+		"Stone":
+			for i in 5:
+				var p = Vector3(randf_range(-0.5, 0.5), 0.3, randf_range(-0.5, 0.5))
+				part(n, cube(0.7, 0.6, 0.7), p, Color("c9c5bb")).rotation.y = randf() * TAU
+			part(n, cube(0.15, 2.0, 0.15), Vector3(0.8, 1.0, 0.8), Color("7a5230"))
+			part(n, cube(1.2, 0.12, 0.12), Vector3(0.3, 2.0, 0.8), Color("7a5230"))
+		"Enemy":
+			part(n, cyl(0.2, 0.4, 0.9), Vector3(0, 0.45, 0), Color("8b1e1e"))
+			var head = SphereMesh.new()
+			head.radius = 0.25
+			head.height = 0.5
+			part(n, head, Vector3(0, 1.1, 0), Color("d9a67a"))
+			part(n, cyl(0.0, 0.3, 0.3), Vector3(0, 1.4, 0), Color("555b61"))
+			part(n, cube(0.06, 1.5, 0.06), Vector3(0.4, 0.8, 0), Color("4a2f1b"))
+	return n
+
 func desert():
 	var water = CylinderMesh.new()
 	water.top_radius = 5.0
@@ -45,7 +114,7 @@ func desert():
 	for i in 40:
 		var p = Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf_range(30, 55)
 		var s = randf_range(4, 10)
-		shape(SphereMesh.new(), p, Color("d9b777"), Vector3(s, s * 0.25, s * 0.7))
+		shape(SphereMesh.new(), p, Color("cca566"), Vector3(s, s * 0.12, s * 0.5))
 
 func move_camera(rel):
 	var k = cam.size / get_viewport().get_visible_rect().size.y
@@ -70,7 +139,7 @@ func box(size, pos, color):
 func _ready():
 	box(Vector3(140, 1, 140), Vector3(0, -0.5, 0), Color("d6b071"))
 	desert()
-	box(Vector3(4, 4, 4), Vector3(0, 2, 0), Color("b8a98a"))
+	model("Keep")
 	cam = Camera3D.new()
 	pivot = Node3D.new()
 	pivot.rotation_degrees.y = 45
@@ -97,7 +166,8 @@ func _ready():
 	for n in COSTS:
 		var b = Button.new()
 		b.text = "%s\nW%d S%d" % [n, COSTS[n][0], COSTS[n][1]]
-		b.custom_minimum_size = Vector2(180, 100)
+		b.custom_minimum_size = Vector2(220, 130)
+		b.add_theme_font_size_override("font_size", 28)
 		b.pressed.connect(func(): selected = n)
 		bar.add_child(b)
 	for turn in [["<<", -45.0], [">>", 45.0]]:
@@ -143,9 +213,8 @@ func place(screen):
 		return
 	wood -= c[0]
 	stone -= c[1]
-	var h = {"Wall": 2.0, "Tower": 4.0, "Wood": 1.0, "Stone": 1.0}[selected]
-	var col = {"Wall": Color.GRAY, "Tower": Color.SLATE_GRAY, "Wood": Color.SADDLE_BROWN, "Stone": Color.LIGHT_GRAY}[selected]
-	var node = box(Vector3(1.9, h, 1.9), Vector3(cell.x * 2, h / 2, cell.y * 2), col)
+	var node = model(selected)
+	node.position = Vector3(cell.x * 2, 0, cell.y * 2)
 	buildings[cell] = {"type": selected, "node": node, "hp": 30.0, "cool": 0.0}
 
 func _process(delta):
@@ -166,8 +235,10 @@ func _process(delta):
 		next_wave = 25.0
 		for i in 2 + wave * 2:
 			var p = Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf_range(26, 29)
-			p.y = 0.7
-			enemies.append({"node": box(Vector3(0.8, 1.4, 0.8), p, Color.DARK_RED), "hp": 10.0})
+			p.y = 0.0
+			var soldier = model("Enemy")
+			soldier.position = p
+			enemies.append({"node": soldier, "hp": 10.0})
 	for en in enemies:
 		var pos = en.node.position
 		var dir = Vector3(-pos.x, 0, -pos.z).normalized()
