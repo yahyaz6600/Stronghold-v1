@@ -13,6 +13,47 @@ var enemies = []
 var cam: Camera3D
 var info: Label
 var drag = 0.0
+var pivot: Node3D
+var touches = {}
+const OASIS = Vector3(-14, 0, -12)
+
+func shape(mesh, pos, color, scl = Vector3.ONE):
+	var m = MeshInstance3D.new()
+	var mat = StandardMaterial3D.new()
+	mat.albedo_color = color
+	mesh.material = mat
+	m.mesh = mesh
+	m.position = pos
+	m.scale = scl
+	add_child(m)
+	return m
+
+func desert():
+	var water = CylinderMesh.new()
+	water.top_radius = 5.0
+	water.bottom_radius = 5.0
+	water.height = 0.1
+	shape(water, OASIS, Color("2f8fa8"))
+	for i in 9:
+		var p = OASIS + Vector3.RIGHT.rotated(Vector3.UP, i * TAU / 9) * 6
+		var trunk = CylinderMesh.new()
+		trunk.top_radius = 0.15
+		trunk.bottom_radius = 0.3
+		trunk.height = 3.0
+		shape(trunk, p + Vector3(0, 1.5, 0), Color("7a5230"))
+		shape(SphereMesh.new(), p + Vector3(0, 3.2, 0), Color("3f7d34"), Vector3(2.4, 0.7, 2.4))
+	for i in 40:
+		var p = Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf_range(30, 55)
+		var s = randf_range(4, 10)
+		shape(SphereMesh.new(), p, Color("d9b777"), Vector3(s, s * 0.25, s * 0.7))
+
+func move_camera(rel):
+	var k = cam.size / get_viewport().get_visible_rect().size.y
+	pivot.position -= Vector3(rel.x, 0, rel.y * 1.4).rotated(Vector3.UP, pivot.rotation.y) * k
+	pivot.position = pivot.position.clamp(Vector3(-25, 0, -25), Vector3(25, 0, 25))
+
+func zoom(factor):
+	cam.size = clamp(cam.size * factor, 15.0, 60.0)
 
 func box(size, pos, color):
 	var m = MeshInstance3D.new()
@@ -27,14 +68,21 @@ func box(size, pos, color):
 	return m
 
 func _ready():
-	box(Vector3(60, 1, 60), Vector3(0, -0.5, 0), Color("5b8c3a"))
+	box(Vector3(140, 1, 140), Vector3(0, -0.5, 0), Color("d6b071"))
+	desert()
 	box(Vector3(4, 4, 4), Vector3(0, 2, 0), Color("b8a98a"))
 	cam = Camera3D.new()
-	cam.position = Vector3(0, 22, 18)
-	cam.rotation_degrees.x = -50
-	add_child(cam)
+	pivot = Node3D.new()
+	pivot.rotation_degrees.y = 45
+	add_child(pivot)
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = 30.0
+	cam.position = Vector3(0, 40, 40)
+	cam.rotation_degrees.x = -45
+	pivot.add_child(cam)
 	var sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-60, 30, 0)
+	sun.shadow_enabled = true
 	add_child(sun)
 	var ui = CanvasLayer.new()
 	add_child(ui)
@@ -52,8 +100,27 @@ func _ready():
 		b.custom_minimum_size = Vector2(180, 100)
 		b.pressed.connect(func(): selected = n)
 		bar.add_child(b)
+	for turn in [["<<", -45.0], [">>", 45.0]]:
+		var r = Button.new()
+		r.text = turn[0]
+		r.custom_minimum_size = Vector2(100, 100)
+		r.pressed.connect(func(): pivot.rotation_degrees.y += turn[1])
+		bar.add_child(r)
 
 func _unhandled_input(e):
+	if e is InputEventScreenTouch:
+		if e.pressed:
+			touches[e.index] = e.position
+		else:
+			touches.erase(e.index)
+	elif e is InputEventScreenDrag and touches.size() == 2 and touches.has(e.index):
+		var keys = touches.keys()
+		var before = touches[keys[0]].distance_to(touches[keys[1]])
+		touches[e.index] = e.position
+		var after = touches[keys[0]].distance_to(touches[keys[1]])
+		if after > 1:
+			zoom(before / after)
+		drag = 100.0
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		if e.pressed:
 			drag = 0.0
@@ -63,8 +130,8 @@ func _unhandled_input(e):
 			place(e.position)
 	elif e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
 		drag += e.relative.length()
-		cam.position.x = clamp(cam.position.x - e.relative.x * 0.04, -25.0, 25.0)
-		cam.position.z = clamp(cam.position.z - e.relative.y * 0.04, -10.0, 45.0)
+		if touches.size() < 2:
+			move_camera(e.relative)
 
 func place(screen):
 	var hit = Plane(Vector3.UP, 0).intersects_ray(cam.project_ray_origin(screen), cam.project_ray_normal(screen))
@@ -72,7 +139,7 @@ func place(screen):
 		return
 	var cell = Vector2i(roundi(hit.x / 2), roundi(hit.z / 2))
 	var c = COSTS[selected]
-	if buildings.has(cell) or Vector2(cell).length() < 2 or wood < c[0] or stone < c[1]:
+	if buildings.has(cell) or Vector2(cell).length() < 2 or Vector2(cell.x * 2 - OASIS.x, cell.y * 2 - OASIS.z).length() < 7 or wood < c[0] or stone < c[1]:
 		return
 	wood -= c[0]
 	stone -= c[1]
