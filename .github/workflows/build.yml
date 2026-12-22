@@ -1,0 +1,20 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    container: barichello/godot-ci:4.3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates ~/.config/godot build
+          cp -r /root/.local/share/godot/export_templates/4.3.stable ~/.local/share/godot/export_templates/
+          cp /root/.config/godot/editor_settings-4*.tres ~/.config/godot/
+      - name: Export
+        run: godot --headless --export-debug "Android" build/fort.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fort-apk
+          path: build/fort.apk
+          if-no-files-found: error
